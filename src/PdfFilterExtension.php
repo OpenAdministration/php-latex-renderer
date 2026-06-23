@@ -43,10 +43,16 @@ class PdfFilterExtension extends \Twig\Extension\AbstractExtension
             throw new RuntimeError('File does not exist');
         }
 
+        // qpdf signals recoverable defects (e.g. a missing xref entry, as produced by
+        // some PDF generators) with exit code 3 ("operation succeeded with warnings")
+        // while still printing the correct page count to stdout. Accept it as success,
+        // otherwise such PDFs would silently report no pages.
+        $successExitCodes = [0];
         switch (false) {
             case empty($this->qpdfPath):
                 $process = new Process([$this->qpdfPath, '--show-npages', $file]);
                 $callback = static fn ($output) => (int) $output;
+                $successExitCodes[] = 3;
                 break;
             case empty($this->pdfinfoPath):
                 $process = new Process([$this->pdfinfoPath, $file]);
@@ -59,7 +65,7 @@ class PdfFilterExtension extends \Twig\Extension\AbstractExtension
                 throw new RuntimeError('No executable found on the system to determine the pdf page count');
         }
         $process->run();
-        if ($process->isSuccessful()) {
+        if (in_array($process->getExitCode(), $successExitCodes, true)) {
             return $callback($process->getOutput());
         }
         return null;
